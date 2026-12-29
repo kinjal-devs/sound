@@ -1,11 +1,27 @@
 # SOUND visual design system
 
-## Brand
-- Primary: `#246B4A`
-- Dark ink: `#1B2922`
-- Muted text: `#75827A`
-- Light canvas: `#F4F8F5`
+## Brand and themes
+
+SOUND supports three appearance preferences: System (default), Light and Dark. The selected preference is stored locally on the device.
+
+### Lavender Dream — light
+- Primary lavender: `#8064B5`
+- Soft lavender container: `#DCCCF5`
+- Mint accent: `#438A73`
+- Mint container: `#BFE8D9`
+- Warm canvas: `#F8F5FC`
 - Card surface: `#FFFFFF`
+- Main text: `#29243A`
+
+### Midnight Fluent — dark
+- Primary lavender: `#A995E8`
+- Mint accent: `#82CDB5`
+- Peach accent: `#F0B99F`
+- Deep canvas: `#171B27`
+- Card surface: `#242A39`
+- Main text: `#F5F2FF`
+
+Income, expense and transfer indicators retain distinct semantic colours in both themes.
 
 ## Type and layout
 - Typeface: Android system font (Roboto)
@@ -16,12 +32,4 @@
 - Minimum interactive target: 48 × 48dp
 
 ## Accessibility review
-Automated App Design contrast and target-size check scored 100/100 for the checked combinations:
-- Primary text on pale canvas: 14.13:1
-- Muted helper text on white: 4.54:1
-- White button label on primary: 6.41:1
-- Income accent on pale green: 5.35:1
-- Expense accent on pale warm surface: 6.12:1
-- Sampled navigation, primary action, row action and wallet-chip targets met 48dp minimums.
-
-Automated checks do not replace TalkBack, font scaling, keyboard/switch access, and real-device testing.
+Automated App Design contrast and target-size check scored 100/100 for the previously checked combinations. Theme-specific contrast, TalkBack, font scaling, keyboard/switch access and real-device testing still need verification after the theme update.
