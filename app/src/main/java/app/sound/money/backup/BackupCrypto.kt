@@ -1,54 +1,56 @@
 package app.sound.money.backup
 
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import java.security.KeyStore
+import java.security.SecureRandom
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * AES-256-GCM backup envelope. The key never leaves Android Keystore.
- * Backups are restorable only on this app installation unless the user
- * separately implements a secure key-export workflow.
+ * Portable authenticated backup encryption. A user passphrase derives a fresh
+ * AES-256 key for each backup; no secret is stored by SOUND.
  */
 object BackupCrypto {
-    private const val STORE = "AndroidKeyStore"
-    private const val ALIAS = "sound.backup.aes.v1"
-    private const val TRANSFORMATION = "AES/GCM/NoPadding"
-    private val magic = byteArrayOf(0x53, 0x4E, 0x44, 0x42, 0x01)
+    private val magic = byteArrayOf(0x53, 0x4E, 0x44, 0x42, 0x02)
+    private const val ITERATIONS = 310_000
+    private const val SALT_SIZE = 16
+    private const val IV_SIZE = 12
 
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance(STORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-        )
-        return generator.generateKey()
+    private fun derive(passphrase: CharArray, salt: ByteArray): SecretKeySpec {
+        require(passphrase.size >= 8) { "Use a backup passphrase with at least 8 characters" }
+        val spec = PBEKeySpec(passphrase, salt, ITERATIONS, 256)
+        return try {
+            val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            SecretKeySpec(key, "AES")
+        } finally {
+            spec.clearPassword()
+            passphrase.fill('\u0000')
+        }
     }
 
-    fun encrypt(plain: ByteArray): ByteArray {
+    fun encrypt(plain: ByteArray, passphrase: String): ByteArray {
         require(plain.isNotEmpty())
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        return magic + cipher.iv + cipher.doFinal(plain)
+        val random = SecureRandom()
+        val salt = ByteArray(SALT_SIZE).also(random::nextBytes)
+        val iv = ByteArray(IV_SIZE).also(random::nextBytes)
+        val key = derive(passphrase.toCharArray(), salt)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
+        return magic + salt + iv + cipher.doFinal(plain)
     }
 
-    fun decrypt(envelope: ByteArray): ByteArray {
-        require(envelope.size > magic.size + 12 + 16) { "Backup is incomplete" }
+    fun decrypt(envelope: ByteArray, passphrase: String): ByteArray {
+        require(envelope.size > magic.size + SALT_SIZE + IV_SIZE + 16) { "Backup is incomplete" }
         require(envelope.copyOfRange(0, magic.size).contentEquals(magic)) { "Unknown backup format" }
-        val ivStart = magic.size
-        val iv = envelope.copyOfRange(ivStart, ivStart + 12)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        return cipher.doFinal(envelope.copyOfRange(ivStart + 12, envelope.size))
+        var offset = magic.size
+        val salt = envelope.copyOfRange(offset, offset + SALT_SIZE)
+        offset += SALT_SIZE
+        val iv = envelope.copyOfRange(offset, offset + IV_SIZE)
+        offset += IV_SIZE
+        val key = derive(passphrase.toCharArray(), salt)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+        return cipher.doFinal(envelope.copyOfRange(offset, envelope.size))
     }
 }
