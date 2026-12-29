@@ -57,6 +57,9 @@ interface SoundDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putBudget(budget: BudgetEntity)
 
+    @Query("DELETE FROM budgets WHERE id = :id")
+    suspend fun deleteBudget(id: String)
+
     @Query("SELECT * FROM savings_goals ORDER BY createdAtMillis DESC")
     suspend fun goals(): List<SavingsGoalEntity>
 
