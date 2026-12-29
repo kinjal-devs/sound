@@ -38,6 +38,16 @@ class SoundRepository(
                     )
                 }
             }
+            val legacyBudget = legacyPreferences.getString("budget", "0")?.toDoubleOrNull() ?: 0.0
+            if (legacyBudget > 0) {
+                val month = java.time.YearMonth.now().toString()
+                dao.putBudget(BudgetEntity("legacy-overall-$month", month, "Overall", (legacyBudget * 100).toLong()))
+            }
+            val legacyGoal = legacyPreferences.getString("goal", "")?.trim().orEmpty()
+            val legacyTarget = legacyPreferences.getString("target", "0")?.toDoubleOrNull() ?: 0.0
+            if (legacyGoal.isNotBlank() && legacyTarget > 0 && dao.goals().isEmpty()) {
+                dao.insertGoal(SavingsGoalEntity("legacy-goal", legacyGoal, (legacyTarget * 100).toLong()))
+            }
         }
         legacyPreferences.edit().putBoolean("room_migration_v1_complete", true).apply()
     }
