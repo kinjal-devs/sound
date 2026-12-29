@@ -445,7 +445,21 @@ private fun minor(text: String) = ((text.toDoubleOrNull() ?: 0.0) * 100).toLong(
     AlertDialog(onDismissRequest = onClose, title = { Text("New wallet") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AmountField(name, { name = it }, "Wallet name")
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("CASH", "BANK", "SAVINGS", "DIGITAL").forEach { FilterChip(kind == it, { kind = it }, { Text(it) }) } }
+            listOf("CASH", "BANK", "SAVINGS", "DIGITAL").chunked(2).forEach { options ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    options.forEach { option ->
+                        FilterChip(
+                            selected = kind == option,
+                            onClick = { kind = option },
+                            label = { Text(option, maxLines = 1, softWrap = false) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
             AmountField(opening, { opening = it.filter { c -> c.isDigit() || c == '.' } }, "Opening balance (₹)")
         }
     }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, kind, minor(opening)) }) { Text("Create") } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
