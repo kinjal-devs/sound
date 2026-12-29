@@ -8,6 +8,22 @@ import androidx.room.Transaction
 
 @Dao
 interface SoundDao {
+    @Query("DELETE FROM wallets")
+    suspend fun clearWallets()
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertWallets(items: List<WalletEntity>)
+    @Query("DELETE FROM transactions")
+    suspend fun clearTransactions()
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTransactions(items: List<TransactionEntity>)
+    @Query("DELETE FROM budgets")
+    suspend fun clearBudgets()
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertBudgets(items: List<BudgetEntity>)
+    @Query("DELETE FROM savings_goals")
+    suspend fun clearGoals()
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGoals(items: List<SavingsGoalEntity>)
     @Query("SELECT * FROM wallets ORDER BY archived, name")
     suspend fun wallets(): List<WalletEntity>
 
