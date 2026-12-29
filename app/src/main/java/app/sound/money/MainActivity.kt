@@ -269,13 +269,21 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
 }
 
 @Composable private fun ReportsScreen(entries: List<TransactionEntity>, modifier: Modifier) {
-    val income = entries.filter { it.type == "INCOME" }.sumOf { it.amountMinor }
-    val expenses = entries.filter { it.type == "EXPENSE" }
+    var period by remember { mutableStateOf("MONTH") }
+    val selected = if (period == "ALL") entries else entries.filter {
+        java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.occurredAtMillis).atZone(java.time.ZoneId.systemDefault())) == java.time.YearMonth.now()
+    }
+    val income = selected.filter { it.type == "INCOME" }.sumOf { it.amountMinor }
+    val expenses = selected.filter { it.type == "EXPENSE" }
     val total = expenses.sumOf { it.amountMinor }
     val groups = expenses.groupBy { it.category }.mapValues { it.value.sumOf { row -> row.amountMinor } }.toList().sortedByDescending { it.second }
     Column(modifier.fillMaxSize().padding(18.dp)) {
-        PageHeader("Reports", "All-time totals and category breakdown")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PageHeader("Reports", "Cash flow and spending insights")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(period == "MONTH", { period = "MONTH" }, { Text("This month") })
+            FilterChip(period == "ALL", { period = "ALL" }, { Text("All time") })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
             SummaryCard("Income", money(income), Modifier.weight(1f))
             SummaryCard("Expenses", money(total), Modifier.weight(1f))
         }
