@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,14 +32,31 @@ import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
 
-private val Green = Color(0xFF2563A6)
-private val Ink = Color(0xFF20283A)
-private val Muted = Color(0xFF737B8C)
-private val Paper = Color(0xFFF7F7FC)
-private val Lavender = Color(0xFFEDE8FF)
-private val Mint = Color(0xFFE5F5EF)
-private val SoftBlue = Color(0xFFE7F0FF)
-private val SoftPeach = Color(0xFFFFEEE7)
+private fun soundColorScheme(dark: Boolean): ColorScheme = if (dark) {
+    darkColorScheme(
+        primary = Color(0xFFA995E8), onPrimary = Color(0xFF211A35),
+        secondary = Color(0xFF82CDB5), onSecondary = Color(0xFF102820),
+        tertiary = Color(0xFFF0B99F), background = Color(0xFF171B27),
+        onBackground = Color(0xFFF5F2FF), surface = Color(0xFF242A39),
+        onSurface = Color(0xFFF5F2FF), surfaceVariant = Color(0xFF30384A),
+        onSurfaceVariant = Color(0xFFB8B6C8), primaryContainer = Color(0xFF39445C),
+        onPrimaryContainer = Color(0xFFF5F2FF), secondaryContainer = Color(0xFF303B42),
+        onSecondaryContainer = Color(0xFFD8F5E9), error = Color(0xFFFF9D9D),
+        errorContainer = Color(0xFF512D38), outline = Color(0xFF50576A)
+    )
+} else {
+    lightColorScheme(
+        primary = Color(0xFF8064B5), onPrimary = Color.White,
+        secondary = Color(0xFF438A73), onSecondary = Color.White,
+        tertiary = Color(0xFFC8795D), background = Color(0xFFF8F5FC),
+        onBackground = Color(0xFF29243A), surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF29243A), surfaceVariant = Color(0xFFECE5F6),
+        onSurfaceVariant = Color(0xFF716B7D), primaryContainer = Color(0xFFDCCCF5),
+        onPrimaryContainer = Color(0xFF392B55), secondaryContainer = Color(0xFFBFE8D9),
+        onSecondaryContainer = Color(0xFF234B3D), error = Color(0xFFB84D58),
+        errorContainer = Color(0xFFF8DDE0), outline = Color(0xFFD9D1E5)
+    )
+}
 fun money(value: Long) = NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(value / 100.0)
 
 class MainActivity : ComponentActivity() {
@@ -57,6 +75,12 @@ class MainActivity : ComponentActivity() {
 private fun SoundApp(repository: SoundRepository) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var themeMode by remember { mutableStateOf(context.getSharedPreferences("sound-local", android.content.Context.MODE_PRIVATE).getString("theme_mode", "SYSTEM") ?: "SYSTEM") }
+    val darkTheme = when (themeMode) {
+        "LIGHT" -> false
+        "DARK" -> true
+        else -> isSystemInDarkTheme()
+    }
     var message by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<ByteArray?>(null) }
     var pendingBackupPassword by remember { mutableStateOf("") }
@@ -99,30 +123,19 @@ private fun SoundApp(repository: SoundRepository) {
         }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = Green,
-        onPrimary = Color.White,
-        secondary = Color(0xFF8067C7),
-        onSecondary = Color.White,
-        background = Paper,
-        surface = Color.White,
-        surfaceVariant = Lavender,
-        onSurface = Ink,
-        onSurfaceVariant = Muted,
-        outline = Color(0xFFD9DCE8)
-    )) {
+    MaterialTheme(colorScheme = soundColorScheme(darkTheme)) {
         Scaffold(
-            containerColor = Paper,
+            containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
-                if (page == 2) FloatingActionButton(onClick = { showEntry = true }, containerColor = Green, contentColor = Color.White) {
+                if (page == 2) FloatingActionButton(onClick = { showEntry = true }, containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White) {
                     Icon(Icons.Default.Add, contentDescription = "Add transaction")
                 }
             },
             bottomBar = {
                 // Five destinations fit narrow phones. Less-frequent screens live under More.
                 NavigationBar(
-                    containerColor = Color.White,
-                    contentColor = Green,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
                     tonalElevation = 8.dp,
                     windowInsets = WindowInsets.navigationBars
                 ) {
@@ -141,11 +154,11 @@ private fun SoundApp(repository: SoundRepository) {
                             icon = { Icon(tab.first, contentDescription = tab.second) },
                             label = { Text(tab.second, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Green,
-                                selectedTextColor = Green,
-                                indicatorColor = Lavender,
-                                unselectedIconColor = Muted,
-                                unselectedTextColor = Muted
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         )
                     }
@@ -169,6 +182,17 @@ private fun SoundApp(repository: SoundRepository) {
                 title = { Text("More") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark").forEach { (mode, label) ->
+                                FilterChip(selected = themeMode == mode, onClick = {
+                                    themeMode = mode
+                                    context.getSharedPreferences("sound-local", android.content.Context.MODE_PRIVATE)
+                                        .edit().putString("theme_mode", mode).apply()
+                                }, label = { Text(label) })
+                            }
+                        }
+
                         OutlinedButton(onClick = { page = 4; showMore = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Budget") }
                         OutlinedButton(onClick = { page = 5; showMore = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Flag, null); Spacer(Modifier.width(8.dp)); Text("Savings goals") }
                         OutlinedButton(onClick = { page = 6; showMore = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Security, null); Spacer(Modifier.width(8.dp)); Text("Backup and restore") }
@@ -218,8 +242,8 @@ private fun SoundApp(repository: SoundRepository) {
 
 @Composable private fun PageHeader(title: String, subtitle: String) {
     Column(Modifier.padding(bottom = 18.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
-        Text(subtitle, color = Muted, style = MaterialTheme.typography.bodyLarge)
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
     }
 }
 private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>): Long {
@@ -241,29 +265,29 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeader("Your money", "A calmer view of where it goes") }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF263B5A)), shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer), shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp)) {
-                    Text("TOTAL BALANCE", color = Color.LightGray, style = MaterialTheme.typography.labelMedium)
-                    Text(money(wealth), color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    Text("TOTAL BALANCE", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f), style = MaterialTheme.typography.labelMedium)
+                    Text(money(wealth), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(18.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column { Text("INCOME", color = Color.LightGray); Text(money(income), color = Color(0xFF9BE0B2), fontWeight = FontWeight.Bold) }
-                        Column { Text("EXPENSES", color = Color.LightGray); Text(money(expense), color = Color(0xFFFFB7A6), fontWeight = FontWeight.Bold) }
+                        Column { Text("INCOME", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)); Text(money(income), color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold) }
+                        Column { Text("EXPENSES", color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)); Text(money(expense), color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         }
         item { Text("Your wallets", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         items(wallets.filter { !it.archived }) { wallet ->
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column { Text(wallet.name, fontWeight = FontWeight.SemiBold); Text(wallet.kind, color = Muted) }
+                    Column { Text(wallet.name, fontWeight = FontWeight.SemiBold); Text(wallet.kind, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     Text(money(walletBalance(wallet, entries)), fontWeight = FontWeight.Bold)
                 }
             }
         }
         item { Text("Recent activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
-        if (entries.isEmpty()) item { Text("Add your first transaction to get started.", color = Muted) }
+        if (entries.isEmpty()) item { Text("Add your first transaction to get started.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(entries.take(6), key = { it.id }) { TransactionRow(it) }
     }
 }
@@ -278,9 +302,9 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
         Spacer(Modifier.height(12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(wallets.filter { !it.archived }) { wallet ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column { Text(wallet.name, fontWeight = FontWeight.Bold); Text(wallet.kind, color = Muted) }
+                        Column { Text(wallet.name, fontWeight = FontWeight.Bold); Text(wallet.kind, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         Text(money(walletBalance(wallet, entries)), fontWeight = FontWeight.Bold)
                     }
                 }
@@ -313,14 +337,14 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
 }
 
 @Composable private fun TransactionRow(entry: TransactionEntity, onDelete: (() -> Unit)? = null, walletName: String = "") {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(if (entry.type == "INCOME") Mint else if (entry.type == "TRANSFER") SoftBlue else SoftPeach, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(when (entry.type) { "INCOME" -> Icons.Default.ArrowDownward; "TRANSFER" -> Icons.Default.SwapHoriz; else -> Icons.Default.ArrowUpward }, null, tint = Green)
+            Box(Modifier.size(40.dp).background(if (entry.type == "INCOME") MaterialTheme.colorScheme.secondaryContainer else if (entry.type == "TRANSFER") MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(when (entry.type) { "INCOME" -> Icons.Default.ArrowDownward; "TRANSFER" -> Icons.Default.SwapHoriz; else -> Icons.Default.ArrowUpward }, null, tint = MaterialTheme.colorScheme.primary)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(entry.title, fontWeight = FontWeight.SemiBold)
-                Text(entry.category + if (walletName.isBlank()) "" else " · $walletName", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text(entry.category + if (walletName.isBlank()) "" else " · $walletName", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
             Column(horizontalAlignment = Alignment.End) {
                 val prefix = when (entry.type) { "INCOME" -> "+"; "EXPENSE" -> "−"; else -> "↔ " }
@@ -352,20 +376,20 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
         }
         SummaryCard("Net cash flow", money(income - total), Modifier.fillMaxWidth().padding(top = 10.dp))
         Text("Spending by category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
-        if (groups.isEmpty()) Text("Your category report will appear after you add expenses.", color = Muted)
+        if (groups.isEmpty()) Text("Your category report will appear after you add expenses.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         groups.forEach { (category, amount) ->
             Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category); Text(money(amount), fontWeight = FontWeight.SemiBold) }
                 LinearProgressIndicator(progress = { if (total == 0L) 0f else amount.toFloat() / total }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
             }
         }
-        Text("Transfers are excluded from income and expense totals.", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp))
+        Text("Transfers are excluded from income and expense totals.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp))
     }
 }
 
 @Composable private fun SummaryCard(label: String, value: String, modifier: Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-        Column(Modifier.padding(16.dp)) { Text(label, color = Muted); Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) }
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp)) { Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant); Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) }
     }
 }
 
@@ -375,10 +399,10 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
         Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("New goal") }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
             items(goals, key = { it.id }) { goal ->
-                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
                         Text(goal.name, fontWeight = FontWeight.Bold)
-                        Text(money(goal.savedMinor) + " saved of " + money(goal.targetMinor), color = Muted)
+                        Text(money(goal.savedMinor) + " saved of " + money(goal.targetMinor), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LinearProgressIndicator(progress = { (goal.savedMinor.toFloat() / goal.targetMinor.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { onProgress(goal.id, goal.savedMinor + 10000) }) { Text("Add ₹100") }
