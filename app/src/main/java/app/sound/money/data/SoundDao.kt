@@ -48,6 +48,9 @@ interface SoundDao {
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransaction(id: String)
 
+    @Query("SELECT * FROM budgets ORDER BY monthKey, category")
+    suspend fun allBudgets(): List<BudgetEntity>
+
     @Query("SELECT * FROM budgets WHERE monthKey = :month ORDER BY category")
     suspend fun budgetsForMonth(month: String): List<BudgetEntity>
 
