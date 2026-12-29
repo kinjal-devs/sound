@@ -1,6 +1,5 @@
 package app.sound.money
 
-import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,187 +18,323 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.json.JSONArray
-import org.json.JSONObject
+import androidx.lifecycle.lifecycleScope
+import androidx.room.Room
+import app.sound.money.data.*
+import kotlinx.coroutines.launch
+import java.text.NumberFormat
 import java.util.Locale
+import java.util.UUID
 
 private val Green = Color(0xFF246B4A)
 private val Ink = Color(0xFF1B2922)
 private val Muted = Color(0xFF75827A)
-private val Paper = Color(0xFFF3F6F2)
-private fun cash(cents: Long) = "₹" + String.format(Locale("en","IN"), "%,.2f", cents / 100.0)
-
-data class Tx(val id: Long, val title: String, val cents: Long, val type: String, val category: String, val wallet: String)
+private val Paper = Color(0xFFF4F8F5)
+private fun money(value: Long) = NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(value / 100.0)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { SoundApp(getSharedPreferences("sound-local", Context.MODE_PRIVATE)) }
+        val database = Room.databaseBuilder(applicationContext, SoundDatabase::class.java, "sound-finance.db").build()
+        val repository = SoundRepository(database, getSharedPreferences("sound-local", MODE_PRIVATE))
+        lifecycleScope.launch {
+            repository.initializeAndMigrateLegacyData()
+            setContent { SoundApp(repository) }
+        }
     }
 }
 
 @Composable
-fun SoundApp(prefs: android.content.SharedPreferences) {
-    var tx by remember { mutableStateOf(load(prefs)) }
+private fun SoundApp(repository: SoundRepository) {
+    val scope = rememberCoroutineScope()
     var page by remember { mutableIntStateOf(0) }
-    var showAdd by remember { mutableStateOf(false) }
-    var budget by remember { mutableStateOf(prefs.getString("budget", "0") ?: "0") }
-    var goal by remember { mutableStateOf(prefs.getString("goal", "") ?: "") }
-    var target by remember { mutableStateOf(prefs.getString("target", "0") ?: "0") }
-    fun persist(list: List<Tx>) { tx = list; save(prefs, list) }
-    MaterialTheme(colorScheme = lightColorScheme(primary=Green, background=Paper, surface=Color.White, onSurface=Ink)) {
+    var wallets by remember { mutableStateOf(emptyList<WalletEntity>()) }
+    var entries by remember { mutableStateOf(emptyList<TransactionEntity>()) }
+    var goals by remember { mutableStateOf(emptyList<SavingsGoalEntity>()) }
+    var showEntry by remember { mutableStateOf(false) }
+    var showWallet by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
+    var showGoal by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    suspend fun refresh() {
+        wallets = repository.wallets()
+        entries = repository.transactions()
+        goals = repository.goals()
+    }
+    LaunchedEffect(Unit) { refresh() }
+    fun runTask(block: suspend () -> Unit) {
+        scope.launch {
+            runCatching { block(); refresh() }
+                .onFailure { message = it.message ?: "Something went wrong" }
+        }
+    }
+
+    MaterialTheme(colorScheme = lightColorScheme(primary = Green, background = Paper, surface = Color.White, onSurface = Ink)) {
         Scaffold(
-            containerColor=Paper,
-            floatingActionButton={ if(page<2) FloatingActionButton(onClick={showAdd=true},containerColor=Green,contentColor=Color.White){Icon(Icons.Default.Add,null)} },
-            bottomBar={ NavigationBar(containerColor=Color.White) {
-                listOf(Icons.Default.Home to "Home",Icons.Default.ReceiptLong to "Activity",Icons.Default.PieChart to "Budget",Icons.Default.Flag to "Goals",Icons.Default.Shield to "Privacy").forEachIndexed { i,p ->
-                    NavigationBarItem(selected=page==i,onClick={page=i},icon={Icon(p.first,null)},label={Text(p.second)})
+            containerColor = Paper,
+            floatingActionButton = {
+                if (page == 1 || page == 2) FloatingActionButton(onClick = { showEntry = true }, containerColor = Green, contentColor = Color.White) {
+                    Icon(Icons.Default.Add, contentDescription = "Add transaction")
                 }
-            }}
+            },
+            bottomBar = {
+                NavigationBar(containerColor = Color.White) {
+                    val tabs = listOf(Icons.Default.Home to "Home", Icons.Default.AccountBalanceWallet to "Wallets", Icons.Default.ReceiptLong to "Activity", Icons.Default.BarChart to "Reports", Icons.Default.Flag to "Goals")
+                    tabs.forEachIndexed { index, tab ->
+                        NavigationBarItem(selected = page == index, onClick = { page = index }, icon = { Icon(tab.first, null) }, label = { Text(tab.second) })
+                    }
+                }
+            }
         ) { padding ->
-            when(page) {
-                0 -> Home(tx, Modifier.padding(padding))
-                1 -> Activity(tx, Modifier.padding(padding), onDelete={item -> persist(tx.filterNot { it.id==item.id })})
-                2 -> BudgetPage(tx, budget, { budget=it; prefs.edit().putString("budget",it).apply() }, Modifier.padding(padding))
-                3 -> GoalPage(goal,target,{goal=it;prefs.edit().putString("goal",it).apply()},{target=it;prefs.edit().putString("target",it).apply()},Modifier.padding(padding))
-                else -> PrivacyPage(tx.size, Modifier.padding(padding))
+            when (page) {
+                0 -> HomeScreen(wallets, entries, Modifier.padding(padding))
+                1 -> WalletScreen(wallets, entries, Modifier.padding(padding), onAdd = { showWallet = true }, onTransfer = { showTransfer = true })
+                2 -> ActivityScreen(entries, wallets, Modifier.padding(padding), onDelete = { id -> runTask { repository.deleteTransaction(id) } })
+                3 -> ReportsScreen(entries, Modifier.padding(padding))
+                else -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
             }
         }
-        if(showAdd) AddDialog(onClose={showAdd=false}) { title,amount,type,category,wallet ->
-            persist(listOf(Tx(System.currentTimeMillis(),title,amount,type,category,wallet))+tx)
-            showAdd=false
+
+        if (showEntry) EntryDialog(wallets, onClose = { showEntry = false }) { title, amount, type, category, walletId ->
+            runTask {
+                if (type == "INCOME") repository.addIncome(title, amount, category, walletId)
+                else repository.addExpense(title, amount, category, walletId)
+            }
+            showEntry = false
+        }
+        if (showWallet) WalletDialog(onClose = { showWallet = false }) { name, kind, opening ->
+            runTask { repository.addWallet(name, kind, opening) }
+            showWallet = false
+        }
+        if (showTransfer) TransferDialog(wallets, onClose = { showTransfer = false }) { amount, from, to ->
+            runTask { repository.transfer("Wallet transfer", amount, from, to) }
+            showTransfer = false
+        }
+        if (showGoal) GoalDialog(onClose = { showGoal = false }) { name, target ->
+            runTask { repository.addGoal(name, target) }
+            showGoal = false
+        }
+        message?.let { msg ->
+            AlertDialog(onDismissRequest = { message = null }, title = { Text("SOUND") }, text = { Text(msg) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
         }
     }
 }
 
-private fun load(prefs: android.content.SharedPreferences): List<Tx> {
-    val arr = try { JSONArray(prefs.getString("transactions","[]")) } catch (_: Exception) { JSONArray() }
-    return (0 until arr.length()).mapNotNull { i ->
-        try { val o=arr.getJSONObject(i); Tx(o.getLong("id"),o.getString("title"),o.getLong("cents"),o.getString("type"),o.getString("category"),o.getString("wallet")) } catch (_: Exception) { null }
+@Composable private fun PageHeader(title: String, subtitle: String) {
+    Column(Modifier.padding(bottom = 16.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
+        Text(subtitle, color = Muted)
     }
 }
-private fun save(prefs: android.content.SharedPreferences, list: List<Tx>) {
-    val arr=JSONArray()
-    list.forEach { t -> arr.put(JSONObject().put("id",t.id).put("title",t.title).put("cents",t.cents).put("type",t.type).put("category",t.category).put("wallet",t.wallet)) }
-    prefs.edit().putString("transactions",arr.toString()).apply()
+private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>): Long {
+    return entries.fold(wallet.openingBalanceMinor) { total, item ->
+        when {
+            item.type == "INCOME" && item.walletId == wallet.id -> Math.addExact(total, item.amountMinor)
+            item.type == "EXPENSE" && item.walletId == wallet.id -> Math.subtractExact(total, item.amountMinor)
+            item.type == "TRANSFER" && item.walletId == wallet.id -> Math.subtractExact(total, item.amountMinor)
+            item.type == "TRANSFER" && item.destinationWalletId == wallet.id -> Math.addExact(total, item.amountMinor)
+            else -> total
+        }
+    }
 }
 
-@Composable private fun Header(title:String, subtitle:String, modifier:Modifier=Modifier) {
-    Column(modifier.padding(bottom=16.dp)) { Text(title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,color=Ink); Text(subtitle,color=Muted) }
-}
-@Composable private fun Home(tx:List<Tx>, modifier:Modifier=Modifier) {
-    val income=tx.filter{it.type=="INCOME"}.sumOf{it.cents}
-    val expense=tx.filter{it.type=="EXPENSE"}.sumOf{it.cents}
-    LazyColumn(modifier.fillMaxSize().padding(horizontal=18.dp),contentPadding=PaddingValues(top=24.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        item { Header("Your money","A calmer view of where it goes") }
+@Composable private fun HomeScreen(wallets: List<WalletEntity>, entries: List<TransactionEntity>, modifier: Modifier = Modifier) {
+    val income = entries.filter { it.type == "INCOME" }.sumOf { it.amountMinor }
+    val expense = entries.filter { it.type == "EXPENSE" }.sumOf { it.amountMinor }
+    val wealth = wallets.sumOf { walletBalance(it, entries) }
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { PageHeader("Your money", "A calmer view of where it goes") }
         item {
-            Card(colors=CardDefaults.cardColors(containerColor=Ink),shape=RoundedCornerShape(26.dp),modifier=Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Ink), shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp)) {
-                    Text("TOTAL BALANCE",color=Color.LightGray,style=MaterialTheme.typography.labelMedium)
-                    Text(cash(income-expense),color=Color.White,style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-                    Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                        Column { Text("INCOME",color=Color.LightGray); Text(cash(income),color=Color(0xFF9BE0B2),fontWeight=FontWeight.Bold) }
-                        Column { Text("EXPENSES",color=Color.LightGray); Text(cash(expense),color=Color(0xFFFFB7A6),fontWeight=FontWeight.Bold) }
+                    Text("TOTAL BALANCE", color = Color.LightGray, style = MaterialTheme.typography.labelMedium)
+                    Text(money(wealth), color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(18.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column { Text("INCOME", color = Color.LightGray); Text(money(income), color = Color(0xFF9BE0B2), fontWeight = FontWeight.Bold) }
+                        Column { Text("EXPENSES", color = Color.LightGray); Text(money(expense), color = Color(0xFFFFB7A6), fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         }
-        item { Text("Cash flow",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) }
-        item {
-            Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(18.dp)) {
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text("Income",color=Green); Text("Expenses",color=Color(0xFFC36A54)) }
-                    val total=(income+expense).coerceAtLeast(1).toFloat()
-                    Row(Modifier.fillMaxWidth().height(14.dp).padding(top=4.dp).background(Color(0xFFFFE7E0),CircleShape)) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(income/total).background(Green,CircleShape))
-                    }
-                    Text("All-time · "+tx.size+" transactions",color=Muted,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=10.dp))
+        item { Text("Your wallets", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        items(wallets.filter { !it.archived }) { wallet ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column { Text(wallet.name, fontWeight = FontWeight.SemiBold); Text(wallet.kind, color = Muted) }
+                    Text(money(walletBalance(wallet, entries)), fontWeight = FontWeight.Bold)
                 }
             }
         }
-        item { Text("Recent activity",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) }
-        if(tx.isEmpty()) item { Card(colors=CardDefaults.cardColors(containerColor=Color.White)){Column(Modifier.padding(18.dp)){Icon(Icons.Default.AutoGraph,null,tint=Green);Text("Your story starts here",fontWeight=FontWeight.Bold);Text("Tap + to add your first transaction.",color=Muted)}} }
-        items(tx.take(5)) { TxRow(it) }
+        item { Text("Recent activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+        if (entries.isEmpty()) item { Text("Add your first transaction to get started.", color = Muted) }
+        items(entries.take(6), key = { it.id }) { TransactionRow(it) }
     }
 }
-@Composable private fun Activity(tx:List<Tx>,modifier:Modifier=Modifier,onDelete:(Tx)->Unit) {
+
+@Composable private fun WalletScreen(wallets: List<WalletEntity>, entries: List<TransactionEntity>, modifier: Modifier, onAdd: () -> Unit, onTransfer: () -> Unit) {
+    Column(modifier.fillMaxSize().padding(18.dp)) {
+        PageHeader("Wallets", "Track cash, bank accounts and more")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("New wallet") }
+            OutlinedButton(onClick = onTransfer, enabled = wallets.count { !it.archived } >= 2) { Icon(Icons.Default.SwapHoriz, null); Spacer(Modifier.width(4.dp)); Text("Transfer") }
+        }
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(wallets.filter { !it.archived }) { wallet ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(18.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column { Text(wallet.name, fontWeight = FontWeight.Bold); Text(wallet.kind, color = Muted) }
+                        Text(money(walletBalance(wallet, entries)), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun ActivityScreen(entries: List<TransactionEntity>, wallets: List<WalletEntity>, modifier: Modifier, onDelete: (String) -> Unit) {
     var search by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") }
-    val visible=tx.filter{(filter=="ALL"||it.type==filter)&&(it.title.contains(search,true)||it.category.contains(search,true))}
+    val visible = entries.filter { (filter == "ALL" || it.type == filter) && (it.title.contains(search, true) || it.category.contains(search, true)) }
     Column(modifier.fillMaxSize().padding(18.dp)) {
-        Header("Activity","Every transaction in one place")
-        OutlinedTextField(search,{search=it},modifier=Modifier.fillMaxWidth(),singleLine=true,label={Text("Search")},leadingIcon={Icon(Icons.Default.Search,null)})
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp),modifier=Modifier.padding(vertical=10.dp)) { listOf("ALL","INCOME","EXPENSE").forEach { FilterChip(filter==it,{filter=it},{Text(it)}) } }
-        LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) { items(visible,key={it.id}) { TxRow(it){onDelete(it)} } }
-    }
-}
-@Composable private fun TxRow(t:Tx,onDelete:(()->Unit)?=null) {
-    Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).background(if(t.type=="INCOME")Color(0xFFDDEFE4) else Color(0xFFFFE8E1),CircleShape),contentAlignment=Alignment.Center) { Icon(if(t.type=="INCOME")Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,null,tint=if(t.type=="INCOME")Green else Color(0xFFC36A54)) }
-            Column(Modifier.weight(1f).padding(start=12.dp)) { Text(t.title,fontWeight=FontWeight.SemiBold); Text(t.category+" · "+t.wallet,color=Muted,style=MaterialTheme.typography.bodySmall) }
-            Column(horizontalAlignment=Alignment.End) {
-                Text((if(t.type=="INCOME")"+" else "−")+cash(t.cents),fontWeight=FontWeight.Bold)
-                if(onDelete!=null) TextButton(onClick=onDelete,contentPadding=PaddingValues(0.dp)){Text("Delete",color=Color(0xFFB45B4B))}
+        PageHeader("Activity", "Income, expenses and transfers")
+        OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search transactions") }, leadingIcon = { Icon(Icons.Default.Search, null) })
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 10.dp)) {
+            listOf("ALL", "INCOME", "EXPENSE", "TRANSFER").forEach { FilterChip(filter == it, { filter = it }, { Text(it) }) }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(visible, key = { it.id }) { entry ->
+                TransactionRow(entry, onDelete = { onDelete(entry.id) }, walletName = wallets.firstOrNull { it.id == entry.walletId }?.name ?: "Wallet")
             }
         }
     }
 }
-@Composable private fun BudgetPage(tx:List<Tx>,budget:String,onBudget:(String)->Unit,modifier:Modifier=Modifier) {
-    Column(modifier.fillMaxSize().padding(20.dp)) {
-        Header("Budget","Set a monthly spending target")
-        OutlinedTextField(budget,onBudget,label={Text("Monthly budget (₹)")},modifier=Modifier.fillMaxWidth())
-        val spent=tx.filter{it.type=="EXPENSE"}.sumOf{it.cents}
-        val limit=(budget.toLongOrNull()?:0)*100
-        Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp),modifier=Modifier.padding(top=16.dp).fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Tracked spending",color=Muted)
-                Text(cash(spent),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-                Text("Budget: "+cash(limit),color=Muted)
-                LinearProgressIndicator(progress={(spent.toFloat()/limit.coerceAtLeast(1)).coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth().padding(top=12.dp))
-                Text("This initial budget view totals recorded expenses. Category budgets and month selectors are planned next.",color=Muted,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(top=10.dp))
+
+@Composable private fun TransactionRow(entry: TransactionEntity, onDelete: (() -> Unit)? = null, walletName: String = "") {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(if (entry.type == "INCOME") Color(0xFFDDEFE4) else if (entry.type == "TRANSFER") Color(0xFFE4EAFE) else Color(0xFFFFE8E1), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(when (entry.type) { "INCOME" -> Icons.Default.ArrowDownward; "TRANSFER" -> Icons.Default.SwapHoriz; else -> Icons.Default.ArrowUpward }, null, tint = Green)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(entry.title, fontWeight = FontWeight.SemiBold)
+                Text(entry.category + if (walletName.isBlank()) "" else " · $walletName", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                val prefix = when (entry.type) { "INCOME" -> "+"; "EXPENSE" -> "−"; else -> "↔ " }
+                Text(prefix + money(entry.amountMinor), fontWeight = FontWeight.Bold)
+                if (onDelete != null) TextButton(onClick = onDelete, contentPadding = PaddingValues(0.dp)) { Text("Delete") }
             }
         }
     }
 }
-@Composable private fun GoalPage(goal:String,target:String,onGoal:(String)->Unit,onTarget:(String)->Unit,modifier:Modifier=Modifier) {
-    Column(modifier.fillMaxSize().padding(20.dp)) {
-        Header("Savings goal","Keep a meaningful target in view")
-        OutlinedTextField(goal,onGoal,label={Text("What are you saving for?")},modifier=Modifier.fillMaxWidth())
-        OutlinedTextField(target,onTarget,label={Text("Target amount (₹)")},modifier=Modifier.fillMaxWidth().padding(top=8.dp))
-        Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp),modifier=Modifier.padding(top=16.dp).fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) { Text("Your goal",color=Muted); Text(if(goal.isBlank())"Add a goal above" else goal,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold); Text("Target: ₹"+target, color=Muted) }
+
+@Composable private fun ReportsScreen(entries: List<TransactionEntity>, modifier: Modifier) {
+    val income = entries.filter { it.type == "INCOME" }.sumOf { it.amountMinor }
+    val expenses = entries.filter { it.type == "EXPENSE" }
+    val total = expenses.sumOf { it.amountMinor }
+    val groups = expenses.groupBy { it.category }.mapValues { it.value.sumOf { row -> row.amountMinor } }.toList().sortedByDescending { it.second }
+    Column(modifier.fillMaxSize().padding(18.dp)) {
+        PageHeader("Reports", "All-time totals and category breakdown")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryCard("Income", money(income), Modifier.weight(1f))
+            SummaryCard("Expenses", money(total), Modifier.weight(1f))
         }
-        Text("Multiple goals and contribution history are planned for the next update.",color=Muted,modifier=Modifier.padding(top=12.dp))
-    }
-}
-@Composable private fun PrivacyPage(count:Int,modifier:Modifier=Modifier) {
-    Column(modifier.fillMaxSize().padding(20.dp)) {
-        Header("Privacy","Your finances stay on your device")
-        Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Default.Shield,null,tint=Green,modifier=Modifier.size(34.dp))
-                Text("Offline by default",fontWeight=FontWeight.Bold)
-                Text("No internet permission, account, advertising, analytics or bank connection.",color=Muted)
-                Divider()
-                Text(count.toString()+" transactions stored locally",fontWeight=FontWeight.SemiBold)
-                Text("Records are stored in app-private local preferences. Backup and restore tools are a release blocker before treating this as a finished finance app.",color=Muted)
+        SummaryCard("Net cash flow", money(income - total), Modifier.fillMaxWidth().padding(top = 10.dp))
+        Text("Spending by category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
+        if (groups.isEmpty()) Text("Your category report will appear after you add expenses.", color = Muted)
+        groups.forEach { (category, amount) ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category); Text(money(amount), fontWeight = FontWeight.SemiBold) }
+                LinearProgressIndicator(progress = { if (total == 0L) 0f else amount.toFloat() / total }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
             }
         }
-        Text("SOUND · 1.0.0",color=Muted,modifier=Modifier.padding(top=18.dp))
+        Text("Transfers are excluded from income and expense totals.", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp))
     }
 }
-@Composable private fun AddDialog(onClose:()->Unit,onSave:(String,Long,String,String,String)->Unit) {
-    var title by remember{mutableStateOf("")};var amount by remember{mutableStateOf("")};var type by remember{mutableStateOf("EXPENSE")};var category by remember{mutableStateOf("Food")};var wallet by remember{mutableStateOf("Cash")}
-    val cats=if(type=="INCOME")listOf("Salary","Gift","Interest","Other")else listOf("Food","Travel","Shopping","Bills","Health","Education","Other")
-    AlertDialog(onDismissRequest=onClose,title={Text("Add transaction")},text={Column(verticalArrangement=Arrangement.spacedBy(7.dp)){
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){FilterChip(type=="EXPENSE",{type="EXPENSE";category="Food"},{Text("Expense")});FilterChip(type=="INCOME",{type="INCOME";category="Salary"},{Text("Income")})}
-        OutlinedTextField(title,{title=it},label={Text("Description")},singleLine=true)
-        OutlinedTextField(amount,{amount=it.filter{c->c.isDigit()||c=='.'}},label={Text("Amount in ₹")},singleLine=true)
-        Text("Category",style=MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){cats.take(4).forEach{FilterChip(category==it,{category=it},{Text(it)})}}
-        Row(horizontalArrangement=Arrangement.spacedBy(3.dp)){cats.drop(4).forEach{FilterChip(category==it,{category=it},{Text(it)})}}
-        OutlinedTextField(wallet,{wallet=it},label={Text("Wallet / account")},singleLine=true)
-    }},confirmButton={TextButton(onClick={val cents=((amount.toDoubleOrNull()?:0.0)*100).toLong();if(title.isNotBlank()&&cents>0)onSave(title,cents,type,category,wallet)}){Text("Save")}},dismissButton={TextButton(onClick=onClose){Text("Cancel")}})
+
+@Composable private fun SummaryCard(label: String, value: String, modifier: Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp)) { Text(label, color = Muted); Text(value, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge) }
+    }
+}
+
+@Composable private fun GoalsScreen(goals: List<SavingsGoalEntity>, modifier: Modifier, onAdd: () -> Unit, onProgress: (String, Long) -> Unit, onDelete: (String) -> Unit) {
+    Column(modifier.fillMaxSize().padding(18.dp)) {
+        PageHeader("Savings goals", "Small steps toward something meaningful")
+        Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("New goal") }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
+            items(goals, key = { it.id }) { goal ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(goal.name, fontWeight = FontWeight.Bold)
+                        Text(money(goal.savedMinor) + " saved of " + money(goal.targetMinor), color = Muted)
+                        LinearProgressIndicator(progress = { (goal.savedMinor.toFloat() / goal.targetMinor.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { onProgress(goal.id, goal.savedMinor + 10000) }) { Text("Add ₹100") }
+                            TextButton(onClick = { onDelete(goal.id) }) { Text("Delete") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun AmountField(value: String, onValue: (String) -> Unit, label: String) {
+    OutlinedTextField(value, onValue, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+}
+private fun minor(text: String) = ((text.toDoubleOrNull() ?: 0.0) * 100).toLong()
+
+@Composable private fun EntryDialog(wallets: List<WalletEntity>, onClose: () -> Unit, onSave: (String, Long, String, String, String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var amount by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("EXPENSE") }
+    var category by remember { mutableStateOf("Food") }
+    var wallet by remember { mutableStateOf(wallets.firstOrNull { !it.archived }?.id ?: "") }
+    val categories = if (type == "INCOME") listOf("Salary", "Gift", "Interest", "Other") else listOf("Food", "Travel", "Shopping", "Bills", "Health", "Education", "Other")
+    AlertDialog(onDismissRequest = onClose, title = { Text("Add transaction") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { FilterChip(type == "EXPENSE", { type = "EXPENSE"; category = "Food" }, { Text("Expense") }); FilterChip(type == "INCOME", { type = "INCOME"; category = "Salary" }, { Text("Income") }) }
+            AmountField(title, { title = it }, "Description")
+            AmountField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, "Amount (₹)")
+            Text("Category")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { categories.take(4).forEach { FilterChip(category == it, { category = it }, { Text(it) }) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { categories.drop(4).forEach { FilterChip(category == it, { category = it }, { Text(it) }) } }
+            wallets.filter { !it.archived }.forEach { item -> FilterChip(wallet == item.id, { wallet = item.id }, { Text(item.name) }) }
+        }
+    }, confirmButton = { TextButton(enabled = title.isNotBlank() && minor(amount) > 0 && wallet.isNotBlank(), onClick = { onSave(title, minor(amount), type, category, wallet) }) { Text("Save") } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
+}
+
+@Composable private fun WalletDialog(onClose: () -> Unit, onSave: (String, String, Long) -> Unit) {
+    var name by remember { mutableStateOf("") }; var kind by remember { mutableStateOf("CASH") }; var opening by remember { mutableStateOf("0") }
+    AlertDialog(onDismissRequest = onClose, title = { Text("New wallet") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AmountField(name, { name = it }, "Wallet name")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf("CASH", "BANK", "SAVINGS", "DIGITAL").forEach { FilterChip(kind == it, { kind = it }, { Text(it) }) } }
+            AmountField(opening, { opening = it.filter { c -> c.isDigit() || c == '.' } }, "Opening balance (₹)")
+        }
+    }, confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name, kind, minor(opening)) }) { Text("Create") } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
+}
+
+@Composable private fun TransferDialog(wallets: List<WalletEntity>, onClose: () -> Unit, onSave: (Long, String, String) -> Unit) {
+    var amount by remember { mutableStateOf("") }; var from by remember { mutableStateOf(wallets.firstOrNull()?.id ?: "") }; var to by remember { mutableStateOf(wallets.getOrNull(1)?.id ?: "") }
+    AlertDialog(onDismissRequest = onClose, title = { Text("Transfer money") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AmountField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, "Amount (₹)")
+            Text("From")
+            wallets.filter { !it.archived }.forEach { item -> FilterChip(from == item.id, { from = item.id }, { Text(item.name) }) }
+            Text("To")
+            wallets.filter { !it.archived && it.id != from }.forEach { item -> FilterChip(to == item.id, { to = item.id }, { Text(item.name) }) }
+        }
+    }, confirmButton = { TextButton(enabled = minor(amount) > 0 && from != to && from.isNotBlank() && to.isNotBlank(), onClick = { onSave(minor(amount), from, to) }) { Text("Transfer") } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
+}
+
+@Composable private fun GoalDialog(onClose: () -> Unit, onSave: (String, Long) -> Unit) {
+    var name by remember { mutableStateOf("") }; var amount by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = onClose, title = { Text("New savings goal") }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { AmountField(name, { name = it }, "Goal name"); AmountField(amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, "Target amount (₹)") }
+    }, confirmButton = { TextButton(enabled = name.isNotBlank() && minor(amount) > 0, onClick = { onSave(name, minor(amount)) }) { Text("Create") } }, dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } })
 }
