@@ -31,10 +31,14 @@ import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
 
-private val Green = Color(0xFF246B4A)
-private val Ink = Color(0xFF1B2922)
-private val Muted = Color(0xFF75827A)
-private val Paper = Color(0xFFF4F8F5)
+private val Green = Color(0xFF2563A6)
+private val Ink = Color(0xFF20283A)
+private val Muted = Color(0xFF737B8C)
+private val Paper = Color(0xFFF7F7FC)
+private val Lavender = Color(0xFFEDE8FF)
+private val Mint = Color(0xFFE5F5EF)
+private val SoftBlue = Color(0xFFE7F0FF)
+private val SoftPeach = Color(0xFFFFEEE7)
 fun money(value: Long) = NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(value / 100.0)
 
 class MainActivity : ComponentActivity() {
@@ -95,7 +99,18 @@ private fun SoundApp(repository: SoundRepository) {
         }
     }
 
-    MaterialTheme(colorScheme = lightColorScheme(primary = Green, background = Paper, surface = Color.White, onSurface = Ink)) {
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = Green,
+        onPrimary = Color.White,
+        secondary = Color(0xFF8067C7),
+        onSecondary = Color.White,
+        background = Paper,
+        surface = Color.White,
+        surfaceVariant = Lavender,
+        onSurface = Ink,
+        onSurfaceVariant = Muted,
+        outline = Color(0xFFD9DCE8)
+    )) {
         Scaffold(
             containerColor = Paper,
             floatingActionButton = {
@@ -105,7 +120,12 @@ private fun SoundApp(repository: SoundRepository) {
             },
             bottomBar = {
                 // Five destinations fit narrow phones. Less-frequent screens live under More.
-                NavigationBar(containerColor = Color.White) {
+                NavigationBar(
+                    containerColor = Color.White,
+                    contentColor = Green,
+                    tonalElevation = 8.dp,
+                    windowInsets = WindowInsets.navigationBars
+                ) {
                     val tabs = listOf(
                         Triple(Icons.Default.Home, "Home", 0),
                         Triple(Icons.Default.AccountBalanceWallet, "Wallets", 1),
@@ -119,7 +139,14 @@ private fun SoundApp(repository: SoundRepository) {
                             selected = if (isMore) page >= 4 else page == tab.third,
                             onClick = { if (isMore) showMore = true else page = tab.third },
                             icon = { Icon(tab.first, contentDescription = tab.second) },
-                            label = { Text(tab.second, maxLines = 1, softWrap = false) }
+                            label = { Text(tab.second, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Green,
+                                selectedTextColor = Green,
+                                indicatorColor = Lavender,
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted
+                            )
                         )
                     }
                 }
@@ -190,9 +217,9 @@ private fun SoundApp(repository: SoundRepository) {
 }
 
 @Composable private fun PageHeader(title: String, subtitle: String) {
-    Column(Modifier.padding(bottom = 16.dp)) {
+    Column(Modifier.padding(bottom = 18.dp)) {
         Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
-        Text(subtitle, color = Muted)
+        Text(subtitle, color = Muted, style = MaterialTheme.typography.bodyLarge)
     }
 }
 private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>): Long {
@@ -214,7 +241,7 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 18.dp), contentPadding = PaddingValues(top = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { PageHeader("Your money", "A calmer view of where it goes") }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Ink), shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF263B5A)), shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(22.dp)) {
                     Text("TOTAL BALANCE", color = Color.LightGray, style = MaterialTheme.typography.labelMedium)
                     Text(money(wealth), color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
@@ -288,7 +315,7 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
 @Composable private fun TransactionRow(entry: TransactionEntity, onDelete: (() -> Unit)? = null, walletName: String = "") {
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).background(if (entry.type == "INCOME") Color(0xFFDDEFE4) else if (entry.type == "TRANSFER") Color(0xFFE4EAFE) else Color(0xFFFFE8E1), CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp).background(if (entry.type == "INCOME") Mint else if (entry.type == "TRANSFER") SoftBlue else SoftPeach, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(when (entry.type) { "INCOME" -> Icons.Default.ArrowDownward; "TRANSFER" -> Icons.Default.SwapHoriz; else -> Icons.Default.ArrowUpward }, null, tint = Green)
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
