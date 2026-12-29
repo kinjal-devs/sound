@@ -44,7 +44,7 @@ class SoundRepository(
 
     suspend fun wallets() = dao.wallets()
 
-    suspend fun encryptedBackup(): ByteArray {
+    suspend fun encryptedBackup(passphrase: String): ByteArray {
         val root = org.json.JSONObject().put("format", "sound-backup").put("version", 1)
         val wa = org.json.JSONArray()
         dao.wallets().forEach { w -> wa.put(org.json.JSONObject().put("id",w.id).put("name",w.name).put("kind",w.kind).put("opening",w.openingBalanceMinor).put("currency",w.currencyCode).put("archived",w.archived).put("created",w.createdAtMillis)) }
@@ -55,11 +55,11 @@ class SoundRepository(
         val ga = org.json.JSONArray()
         dao.goals().forEach { g -> ga.put(org.json.JSONObject().put("id",g.id).put("name",g.name).put("target",g.targetMinor).put("saved",g.savedMinor).put("created",g.createdAtMillis)) }
         root.put("wallets",wa).put("transactions",ta).put("budgets",ba).put("goals",ga)
-        return app.sound.money.backup.BackupCrypto.encrypt(root.toString().toByteArray(Charsets.UTF_8))
+        return app.sound.money.backup.BackupCrypto.encrypt(root.toString().toByteArray(Charsets.UTF_8), passphrase)
     }
 
-    suspend fun restoreEncryptedBackup(encrypted: ByteArray) {
-        val root = org.json.JSONObject(String(app.sound.money.backup.BackupCrypto.decrypt(encrypted), Charsets.UTF_8))
+    suspend fun restoreEncryptedBackup(encrypted: ByteArray, passphrase: String) {
+        val root = org.json.JSONObject(String(app.sound.money.backup.BackupCrypto.decrypt(encrypted, passphrase), Charsets.UTF_8))
         require(root.optString("format") == "sound-backup" && root.optInt("version") == 1) { "Unsupported backup file" }
         val wallets = mutableListOf<WalletEntity>()
         val entries = mutableListOf<TransactionEntity>()
