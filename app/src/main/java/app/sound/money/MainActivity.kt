@@ -72,6 +72,7 @@ private fun SoundApp(repository: SoundRepository) {
     var wallets by remember { mutableStateOf(emptyList<WalletEntity>()) }
     var entries by remember { mutableStateOf(emptyList<TransactionEntity>()) }
     var goals by remember { mutableStateOf(emptyList<SavingsGoalEntity>()) }
+    var budgets by remember { mutableStateOf(emptyList<BudgetEntity>()) }
     var showEntry by remember { mutableStateOf(false) }
     var showWallet by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
@@ -81,6 +82,7 @@ private fun SoundApp(repository: SoundRepository) {
         wallets = repository.wallets()
         entries = repository.transactions()
         goals = repository.goals()
+        budgets = repository.budgets(java.time.YearMonth.now().toString())
     }
     LaunchedEffect(Unit) { refresh() }
     fun runTask(block: suspend () -> Unit) {
@@ -94,13 +96,13 @@ private fun SoundApp(repository: SoundRepository) {
         Scaffold(
             containerColor = Paper,
             floatingActionButton = {
-                if (page == 1 || page == 2) FloatingActionButton(onClick = { showEntry = true }, containerColor = Green, contentColor = Color.White) {
+                if (page == 2) FloatingActionButton(onClick = { showEntry = true }, containerColor = Green, contentColor = Color.White) {
                     Icon(Icons.Default.Add, contentDescription = "Add transaction")
                 }
             },
             bottomBar = {
                 NavigationBar(containerColor = Color.White) {
-                    val tabs = listOf(Icons.Default.Home to "Home", Icons.Default.AccountBalanceWallet to "Wallets", Icons.Default.ReceiptLong to "Activity", Icons.Default.BarChart to "Reports", Icons.Default.Flag to "Goals", Icons.Default.Security to "Backup")
+                    val tabs = listOf(Icons.Default.Home to "Home", Icons.Default.AccountBalanceWallet to "Wallets", Icons.Default.ReceiptLong to "Activity", Icons.Default.BarChart to "Reports", Icons.Default.CalendarMonth to "Budget", Icons.Default.Flag to "Goals", Icons.Default.Security to "Backup")
                     tabs.forEachIndexed { index, tab ->
                         NavigationBarItem(selected = page == index, onClick = { page = index }, icon = { Icon(tab.first, null) }, label = { Text(tab.second) })
                     }
@@ -112,7 +114,8 @@ private fun SoundApp(repository: SoundRepository) {
                 1 -> WalletScreen(wallets, entries, Modifier.padding(padding), onAdd = { showWallet = true }, onTransfer = { showTransfer = true })
                 2 -> ActivityScreen(entries, wallets, Modifier.padding(padding), onDelete = { id -> runTask { repository.deleteTransaction(id) } })
                 3 -> ReportsScreen(entries, Modifier.padding(padding))
-                4 -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
+                4 -> BudgetScreen(budgets, entries, Modifier.padding(padding), onSet = { category, amount -> runTask { repository.setBudget(java.time.YearMonth.now().toString(), category, amount) } }, onDelete = { id -> runTask { repository.deleteBudget(id) } })
+                5 -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
                 else -> BackupScreen(Modifier.padding(padding), onExport = { password -> pendingBackupPassword = password; exportLauncher.launch("sound-backup.sndb") }, onImport = { password -> pendingBackupPassword = password; importLauncher.launch(arrayOf("application/octet-stream", "application/*")) })
             }
         }
