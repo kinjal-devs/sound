@@ -135,6 +135,8 @@ class SoundRepository(
     }
     suspend fun deleteGoal(id: String) = dao.deleteGoal(id)
     suspend fun budgets(month: String) = dao.budgetsForMonth(month)
+    suspend fun deleteBudget(id: String) = dao.deleteBudget(id)
+
     suspend fun setBudget(month: String, category: String, limitMinor: Long) {
         require(month.matches(Regex("\\d{4}-\\d{2}")) && category.isNotBlank() && limitMinor > 0)
         dao.putBudget(BudgetEntity("$month:$category", month, category, limitMinor))
