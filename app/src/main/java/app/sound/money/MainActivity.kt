@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
 private fun SoundApp(repository: SoundRepository) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var message by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<ByteArray?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) scope.launch {
@@ -74,7 +75,6 @@ private fun SoundApp(repository: SoundRepository) {
     var showWallet by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
     var showGoal by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun refresh() {
         wallets = repository.wallets()
@@ -134,6 +134,19 @@ private fun SoundApp(repository: SoundRepository) {
         if (showGoal) GoalDialog(onClose = { showGoal = false }) { name, target ->
             runTask { repository.addGoal(name, target) }
             showGoal = false
+        }
+
+        pendingRestore?.let { bytes ->
+            AlertDialog(
+                onDismissRequest = { pendingRestore = null },
+                title = { Text("Replace local data?") },
+                text = { Text("Restoring replaces the wallets, transactions, budgets and goals currently stored on this device. Continue only if this is the backup you intended to restore.") },
+                confirmButton = { TextButton(onClick = {
+                    pendingRestore = null
+                    runTask { repository.restoreEncryptedBackup(bytes); message = "Backup restored." }
+                }) { Text("Restore") } },
+                dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
+            )
         }
         message?.let { msg ->
             AlertDialog(onDismissRequest = { message = null }, title = { Text("SOUND") }, text = { Text(msg) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } })
