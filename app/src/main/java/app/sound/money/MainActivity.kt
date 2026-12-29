@@ -33,7 +33,7 @@ private val Green = Color(0xFF246B4A)
 private val Ink = Color(0xFF1B2922)
 private val Muted = Color(0xFF75827A)
 private val Paper = Color(0xFFF4F8F5)
-private fun money(value: Long) = NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(value / 100.0)
+fun money(value: Long) = NumberFormat.getCurrencyInstance(Locale("en", "IN")).format(value / 100.0)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
