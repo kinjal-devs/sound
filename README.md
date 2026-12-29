@@ -1,21 +1,24 @@
-# Sound — Offline Money Tracker
+# SOUND — Offline Money Tracker
 
-Independent Android money tracker prototype. This project is separate from SIMBA and KLLM.
+SOUND is a free-first Android finance tracker built around local storage and user-controlled backups.
 
 ## Current implementation
-- Kotlin + Jetpack Compose Android application
-- Local transaction persistence
-- Income and expense entry with categories and wallet labels
-- Dashboard balance and cash-flow overview
-- Transaction search, filtering and deletion
-- Basic spending target and one savings goal
-- No INTERNET permission, ads, analytics, login or bank connection
+- Kotlin, Jetpack Compose, Room (SQLite) and Material 3
+- Legacy prototype data migration from SharedPreferences into Room
+- Multiple wallets with opening balances
+- Income, expenses and wallet-to-wallet transfers
+- Transfers are excluded from income/expense reports and preserve combined wealth
+- Transaction history with search, filters and deletion
+- Monthly category budgets and savings goals
+- Monthly/all-time cash-flow and category spending reports
+- AES-256-GCM encrypted backup and restore using a user passphrase
+- No internet permission, account, advertising, analytics or bank integration
 
 ## Build
-Open the repository in Android Studio, allow Gradle sync, and run the app on an Android 8.0+ device or emulator. The project currently uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21 and Java 17.
+The repository uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21, KSP, Room 2.6.1 and Java 17. GitHub Actions runs unit tests and assembles a debug APK on pushes to `feature/offline-money-tracker` and pull requests targeting `main`.
 
-## Privacy
-Financial records are stored locally in app-private SharedPreferences. Android automatic backup is disabled. No networking permission is declared.
+## Privacy and backup
+Financial data remains in the app's private Room database. Backup files are encrypted locally; SOUND does not upload them. The backup passphrase is not stored or recoverable by SOUND. Keep it safe.
 
-## Not production-ready yet
-Room/SQLite migration, complete budget and savings workflows, multiple wallets, transfers, edit/recurring transactions, reports, CSV import/export, encrypted backup/restore, automated tests and device QA remain outstanding.
+## Current limitations
+The app is still under development. Automated build verification and real-device QA must pass before calling it release-ready. Advanced recurring transactions, wallet editing/archiving, scheduled reports and broader accessibility/device testing remain future work.
