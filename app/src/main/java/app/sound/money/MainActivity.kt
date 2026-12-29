@@ -6,9 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,6 +71,7 @@ private fun SoundApp(repository: SoundRepository) {
         }.onFailure { message = it.message ?: "Could not open backup" }
     }
     var page by remember { mutableIntStateOf(0) }
+    var showMore by remember { mutableStateOf(false) }
     var wallets by remember { mutableStateOf(emptyList<WalletEntity>()) }
     var entries by remember { mutableStateOf(emptyList<TransactionEntity>()) }
     var goals by remember { mutableStateOf(emptyList<SavingsGoalEntity>()) }
@@ -101,10 +104,23 @@ private fun SoundApp(repository: SoundRepository) {
                 }
             },
             bottomBar = {
+                // Five destinations fit narrow phones. Less-frequent screens live under More.
                 NavigationBar(containerColor = Color.White) {
-                    val tabs = listOf(Icons.Default.Home to "Home", Icons.Default.AccountBalanceWallet to "Wallets", Icons.Default.ReceiptLong to "Activity", Icons.Default.BarChart to "Reports", Icons.Default.CalendarMonth to "Budget", Icons.Default.Flag to "Goals", Icons.Default.Security to "Backup")
-                    tabs.forEachIndexed { index, tab ->
-                        NavigationBarItem(selected = page == index, onClick = { page = index }, icon = { Icon(tab.first, null) }, label = { Text(tab.second) })
+                    val tabs = listOf(
+                        Triple(Icons.Default.Home, "Home", 0),
+                        Triple(Icons.Default.AccountBalanceWallet, "Wallets", 1),
+                        Triple(Icons.Default.ReceiptLong, "Activity", 2),
+                        Triple(Icons.Default.BarChart, "Reports", 3),
+                        Triple(Icons.Default.MoreHoriz, "More", 4)
+                    )
+                    tabs.forEach { tab ->
+                        val isMore = tab.third == 4
+                        NavigationBarItem(
+                            selected = if (isMore) page >= 4 else page == tab.third,
+                            onClick = { if (isMore) showMore = true else page = tab.third },
+                            icon = { Icon(tab.first, contentDescription = tab.second) },
+                            label = { Text(tab.second, maxLines = 1, softWrap = false) }
+                        )
                     }
                 }
             }
@@ -118,6 +134,21 @@ private fun SoundApp(repository: SoundRepository) {
                 5 -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
                 else -> BackupScreen(Modifier.padding(padding), onExport = { password -> pendingBackupPassword = password; exportLauncher.launch("sound-backup.sndb") }, onImport = { password -> pendingBackupPassword = password; importLauncher.launch(arrayOf("application/octet-stream", "application/*")) })
             }
+        }
+
+        if (showMore) {
+            AlertDialog(
+                onDismissRequest = { showMore = false },
+                title = { Text("More") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { page = 4; showMore = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Budget") }
+                        OutlinedButton(onClick = { page = 5; showMore = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Flag, null); Spacer(Modifier.width(8.dp)); Text("Savings goals") }
+                        OutlinedButton(onClick = { page = 6; showMore = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Security, null); Spacer(Modifier.width(8.dp)); Text("Backup and restore") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showMore = false }) { Text("Close") } }
+            )
         }
 
         if (showEntry) EntryDialog(wallets, onClose = { showEntry = false }) { title, amount, type, category, walletId ->
@@ -238,8 +269,13 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
     Column(modifier.fillMaxSize().padding(18.dp)) {
         PageHeader("Activity", "Income, expenses and transfers")
         OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search transactions") }, leadingIcon = { Icon(Icons.Default.Search, null) })
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 10.dp)) {
-            listOf("ALL", "INCOME", "EXPENSE", "TRANSFER").forEach { FilterChip(filter == it, { filter = it }, { Text(it) }) }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)
+        ) {
+            listOf("ALL", "INCOME", "EXPENSE", "TRANSFER").forEach { type ->
+                FilterChip(filter == type, { filter = type }, { Text(type) })
+            }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(visible, key = { it.id }) { entry ->
