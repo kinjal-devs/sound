@@ -357,33 +357,161 @@ private fun walletBalance(wallet: WalletEntity, entries: List<TransactionEntity>
 
 @Composable private fun ReportsScreen(entries: List<TransactionEntity>, modifier: Modifier) {
     var period by remember { mutableStateOf("MONTH") }
+    var chartMode by remember { mutableStateOf("TREND") }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    val now = java.time.YearMonth.now()
     val selected = if (period == "ALL") entries else entries.filter {
-        java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.occurredAtMillis).atZone(java.time.ZoneId.systemDefault())) == java.time.YearMonth.now()
+        java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.occurredAtMillis).atZone(java.time.ZoneId.systemDefault())) == now
     }
     val income = selected.filter { it.type == "INCOME" }.sumOf { it.amountMinor }
     val expenses = selected.filter { it.type == "EXPENSE" }
     val total = expenses.sumOf { it.amountMinor }
     val groups = expenses.groupBy { it.category }.mapValues { it.value.sumOf { row -> row.amountMinor } }.toList().sortedByDescending { it.second }
+    val palette = listOf(
+        MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.tertiary, Color(0xFF6D9ECF), Color(0xFFD69AB8), Color(0xFFB2A36B)
+    )
+    val trendMonths = (5 downTo 0).map { now.minusMonths(it.toLong()) }
+    val trend = trendMonths.map { month ->
+        val rows = entries.filter {
+            java.time.YearMonth.from(java.time.Instant.ofEpochMilli(it.occurredAtMillis).atZone(java.time.ZoneId.systemDefault())) == month
+        }
+        month to (rows.filter { it.type == "INCOME" }.sumOf { it.amountMinor } to rows.filter { it.type == "EXPENSE" }.sumOf { it.amountMinor })
+    }
+    val categoryRows = selectedCategory?.let { category -> expenses.filter { it.category == category } } ?: emptyList()
     Column(modifier.fillMaxSize().padding(18.dp)) {
         PageHeader("Reports", "Cash flow and spending insights")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(period == "MONTH", { period = "MONTH" }, { Text("This month") })
-            FilterChip(period == "ALL", { period = "ALL" }, { Text("All time") })
+            FilterChip(period == "MONTH", { period = "MONTH"; selectedCategory = null }, { Text("This month") })
+            FilterChip(period == "ALL", { period = "ALL"; selectedCategory = null }, { Text("All time") })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 12.dp)) {
             SummaryCard("Income", money(income), Modifier.weight(1f))
             SummaryCard("Expenses", money(total), Modifier.weight(1f))
         }
         SummaryCard("Net cash flow", money(income - total), Modifier.fillMaxWidth().padding(top = 10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 22.dp, bottom = 10.dp)) {
+            FilterChip(chartMode == "TREND", { chartMode = "TREND" }, { Icon(Icons.Default.ShowChart, null); Spacer(Modifier.width(4.dp)); Text("Trend") })
+            FilterChip(chartMode == "BREAKDOWN", { chartMode = "BREAKDOWN" }, { Icon(Icons.Default.PieChart, null); Spacer(Modifier.width(4.dp)); Text("Breakdown") })
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                if (chartMode == "TREND") {
+                    Text("Cash flow trend", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Monthly income and expenses · last 6 months", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    CashFlowChart(trend)
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        ChartLegend("Income", MaterialTheme.colorScheme.primary)
+                        ChartLegend("Expenses", MaterialTheme.colorScheme.secondary)
+                    }
+                } else {
+                    Text("Spending breakdown", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(if (groups.isEmpty()) "No expenses in this period yet" else "Where your money went", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    if (groups.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            SpendingDonut(groups.map { it.second }, total, palette)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                groups.take(5).forEachIndexed { index, item ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(9.dp).background(palette[index % palette.size], CircleShape))
+                                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                            Text(item.first, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                            Text(money(item.second), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Text("Spending by category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp))
         if (groups.isEmpty()) Text("Your category report will appear after you add expenses.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         groups.forEach { (category, amount) ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category); Text(money(amount), fontWeight = FontWeight.SemiBold) }
-                LinearProgressIndicator(progress = { if (total == 0L) 0f else amount.toFloat() / total }, modifier = Modifier.fillMaxWidth().padding(top = 5.dp))
+            val index = groups.indexOfFirst { it.first == category }
+            Card(
+                onClick = { selectedCategory = if (selectedCategory == category) null else category },
+                colors = CardDefaults.cardColors(containerColor = if (selectedCategory == category) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(category); Text(money(amount), fontWeight = FontWeight.SemiBold) }
+                    LinearProgressIndicator(progress = { if (total == 0L) 0f else amount.toFloat() / total }, color = palette[index % palette.size], modifier = Modifier.fillMaxWidth().padding(top = 7.dp))
+                }
             }
         }
-        Text("Transfers are excluded from income and expense totals.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp))
+        if (selectedCategory != null) {
+            Text("Transactions · $selectedCategory", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+            categoryRows.forEach { row -> Text(row.title + " · " + money(row.amountMinor), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 3.dp)) }
+        }
+        Text("Transfers are excluded from income and expense totals.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 14.dp, bottom = 16.dp))
+    }
+}
+
+@Composable private fun ChartLegend(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(9.dp).background(color, CircleShape))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable private fun CashFlowChart(data: List<Pair<java.time.YearMonth, Pair<Long, Long>>>) {
+    val primary = MaterialTheme.colorScheme.primary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val grid = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val values = data.flatMap { listOf(it.second.first.toFloat(), it.second.second.toFloat()) }
+    val maxValue = (values.maxOrNull() ?: 0f).coerceAtLeast(1f)
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(156.dp)) {
+            val left = 8.dp.toPx()
+            val right = size.width - 8.dp.toPx()
+            val top = 10.dp.toPx()
+            val bottom = size.height - 8.dp.toPx()
+            repeat(4) { index ->
+                val y = top + (bottom - top) * index / 3f
+                drawLine(grid, androidx.compose.ui.geometry.Offset(left, y), androidx.compose.ui.geometry.Offset(right, y), 1.dp.toPx())
+            }
+            fun point(index: Int, value: Long): androidx.compose.ui.geometry.Offset {
+                val x = if (data.size <= 1) (left + right) / 2f else left + (right - left) * index / (data.size - 1).toFloat()
+                val y = bottom - (value.toFloat() / maxValue) * (bottom - top)
+                return androidx.compose.ui.geometry.Offset(x, y)
+            }
+            fun drawSeries(selector: (Pair<Long, Long>) -> Long, color: Color) {
+                val path = androidx.compose.ui.graphics.Path()
+                data.forEachIndexed { index, item ->
+                    val p = point(index, selector(item.second))
+                    if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+                drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                data.forEachIndexed { index, item -> drawCircle(color, radius = 3.dp.toPx(), center = point(index, selector(item.second))) }
+            }
+            drawSeries({ it.first }, primary)
+            drawSeries({ it.second }, secondary)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            data.forEach { (month, _) ->
+                Text(month.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall, color = labelColor)
+            }
+        }
+    }
+}
+
+@Composable private fun SpendingDonut(values: List<Long>, total: Long, colors: List<Color>) {
+    Box(Modifier.size(142.dp), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize().padding(10.dp)) {
+            var start = -90f
+            values.forEachIndexed { index, value ->
+                val sweep = if (total <= 0L) 0f else value.toFloat() / total.toFloat() * 360f
+                drawArc(colors[index % colors.size], start, sweep, false, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 20.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Butt))
+                start += sweep
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(money(total), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Spent", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
