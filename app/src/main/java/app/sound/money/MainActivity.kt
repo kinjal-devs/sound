@@ -2,6 +2,8 @@ package app.sound.money
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -15,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +50,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SoundApp(repository: SoundRepository) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var pendingRestore by remember { mutableStateOf<ByteArray?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val bytes = repository.encryptedBackup()
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Could not create backup file")
+                message = "Encrypted backup saved."
+            }.onFailure { message = it.message ?: "Backup export failed" }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            pendingRestore = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not read backup file")
+        }.onFailure { message = it.message ?: "Could not open backup" }
+    }
     var page by remember { mutableIntStateOf(0) }
     var wallets by remember { mutableStateOf(emptyList<WalletEntity>()) }
     var entries by remember { mutableStateOf(emptyList<TransactionEntity>()) }
@@ -80,7 +99,7 @@ private fun SoundApp(repository: SoundRepository) {
             },
             bottomBar = {
                 NavigationBar(containerColor = Color.White) {
-                    val tabs = listOf(Icons.Default.Home to "Home", Icons.Default.AccountBalanceWallet to "Wallets", Icons.Default.ReceiptLong to "Activity", Icons.Default.BarChart to "Reports", Icons.Default.Flag to "Goals")
+                    val tabs = listOf(Icons.Default.Home to "Home", Icons.Default.AccountBalanceWallet to "Wallets", Icons.Default.ReceiptLong to "Activity", Icons.Default.BarChart to "Reports", Icons.Default.Flag to "Goals", Icons.Default.Security to "Backup")
                     tabs.forEachIndexed { index, tab ->
                         NavigationBarItem(selected = page == index, onClick = { page = index }, icon = { Icon(tab.first, null) }, label = { Text(tab.second) })
                     }
@@ -92,7 +111,8 @@ private fun SoundApp(repository: SoundRepository) {
                 1 -> WalletScreen(wallets, entries, Modifier.padding(padding), onAdd = { showWallet = true }, onTransfer = { showTransfer = true })
                 2 -> ActivityScreen(entries, wallets, Modifier.padding(padding), onDelete = { id -> runTask { repository.deleteTransaction(id) } })
                 3 -> ReportsScreen(entries, Modifier.padding(padding))
-                else -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
+                4 -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
+                else -> BackupScreen(Modifier.padding(padding), onExport = { exportLauncher.launch("sound-backup.sndb") }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/*")) })
             }
         }
 
