@@ -53,10 +53,11 @@ private fun SoundApp(repository: SoundRepository) {
     val context = LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingBackupPassword by remember { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) scope.launch {
             runCatching {
-                val bytes = repository.encryptedBackup()
+                val bytes = repository.encryptedBackup(pendingBackupPassword).also { pendingBackupPassword = "" }
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Could not create backup file")
                 message = "Encrypted backup saved."
             }.onFailure { message = it.message ?: "Backup export failed" }
@@ -112,7 +113,7 @@ private fun SoundApp(repository: SoundRepository) {
                 2 -> ActivityScreen(entries, wallets, Modifier.padding(padding), onDelete = { id -> runTask { repository.deleteTransaction(id) } })
                 3 -> ReportsScreen(entries, Modifier.padding(padding))
                 4 -> GoalsScreen(goals, Modifier.padding(padding), onAdd = { showGoal = true }, onProgress = { id, amount -> runTask { repository.setGoalProgress(id, amount) } }, onDelete = { id -> runTask { repository.deleteGoal(id) } })
-                else -> BackupScreen(Modifier.padding(padding), onExport = { exportLauncher.launch("sound-backup.sndb") }, onImport = { importLauncher.launch(arrayOf("application/octet-stream", "application/*")) })
+                else -> BackupScreen(Modifier.padding(padding), onExport = { password -> pendingBackupPassword = password; exportLauncher.launch("sound-backup.sndb") }, onImport = { password -> pendingBackupPassword = password; importLauncher.launch(arrayOf("application/octet-stream", "application/*")) })
             }
         }
 
@@ -143,7 +144,7 @@ private fun SoundApp(repository: SoundRepository) {
                 text = { Text("Restoring replaces the wallets, transactions, budgets and goals currently stored on this device. Continue only if this is the backup you intended to restore.") },
                 confirmButton = { TextButton(onClick = {
                     pendingRestore = null
-                    runTask { repository.restoreEncryptedBackup(bytes); message = "Backup restored." }
+                    runTask { repository.restoreEncryptedBackup(bytes, pendingBackupPassword); pendingBackupPassword = ""; message = "Backup restored." }
                 }) { Text("Restore") } },
                 dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }
             )
